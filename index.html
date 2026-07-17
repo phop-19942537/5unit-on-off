@@ -28,9 +28,21 @@
         .btn-sub { padding: 8px 0; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; font-weight: bold; cursor: pointer; background: var(--box); color: var(--text); }
         .app-container { display: flex; flex-direction: column; width: 100%; align-items: center; padding-bottom: 20px; }
         .section { width: 100%; max-width: 400px; padding: 10px; border-bottom: 1px solid var(--border); transition: opacity 0.3s; }
-        .section.disabled { opacity: 0.35; } /* เมื่อปิดใช้งานจะลดความโปร่งแสงลง */
+        .section.disabled { opacity: 0.35; } 
         .unit-info-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
-        .unit-label { font-size: 14px; font-weight: 900; color: #ffd700; }
+        .unit-label { font-size: 14px; font-weight: 900; color: #ffd700; transition: all 0.3s; }
+        
+        /* CSS Animation สำหรับไฟกะพริบเมื่อชนะติดต่อกัน 3 ครั้งขึ้นไป */
+        @keyframes winStreakBlink {
+            0% { color: #ffd700; text-shadow: 0 0 2px #ffd700; }
+            50% { color: #fff; text-shadow: 0 0 18px #ffd700, 0 0 30px #ffaa00; }
+            100% { color: #ffd700; text-shadow: 0 0 2px #ffd700; }
+        }
+        .streak-active {
+            animation: winStreakBlink 0.8s infinite;
+            font-size: 16px !important; /* ขยายขนาดตัวอักษรเล็กน้อยเพื่อความเด่นชัด */
+        }
+
         .unit-stats { font-size: 11px; font-weight: bold; cursor: pointer; border: 1px dashed #444; padding: 2px 5px; border-radius: 4px; }
         .display-row { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
         .target-circle { 
@@ -115,13 +127,13 @@
             this.selectedWood = saved.selectedWood || 6;
             this.currentExp = saved.currentExp || 7;
             this.isSuperMode = saved.isSuperMode || false;
-            this.isActive = saved.isActive !== undefined ? saved.isActive : true; // สถานะ เปิด/ปิด เริ่มแรกเป็น true (เปิด)
+            this.isActive = saved.isActive !== undefined ? saved.isActive : true; 
             
-            this.currentStep = 0;
-            this.isFound = false;
-            this.aim = "";
-            this.isLoss = false;
-            this.lockedDNA = null;
+            this.currentStep = saved.currentStep || 0;
+            this.isFound = saved.isFound || false;
+            this.aim = saved.aim || "";
+            this.isLoss = saved.isLoss || false;
+            this.lockedDNA = saved.lockedDNA || null;
             this.dnaList = [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
         }
 
@@ -149,13 +161,14 @@
             const data = {
                 log: this.log, winHistory: this.winHistory, selectedLv: this.selectedLv,
                 selectedWood: this.selectedWood, currentExp: this.currentExp, isSuperMode: this.isSuperMode,
-                isActive: this.isActive
+                isActive: this.isActive, currentStep: this.currentStep, isFound: this.isFound,
+                aim: this.aim, isLoss: this.isLoss, lockedDNA: this.lockedDNA
             };
             localStorage.setItem('v3_data_' + this.id, JSON.stringify(data));
         }
 
         processAdd(v) {
-            if (!this.isActive) return; // หากปิดการทำงาน (OFF) อยู่ จะไม่ประมวลผลอินพุต
+            if (!this.isActive) return; // หากปิดการทำงาน (OFF) อยู่ จะไม่ประมวลผล
 
             if (v === 'T') {
                 this.log.push(v);
@@ -180,6 +193,7 @@
                     }
                 }
             } else if (this.isLoss) {
+                // หากหน้าจอขึ้น L อยู่ แล้วป้อนข้อมูลใหม่ ให้เคลียร์ L ออกเพื่อรับค่ารอบใหม่
                 this.isLoss = false;
             }
 
@@ -189,18 +203,45 @@
         }
 
         undo() {
-            if (!this.isActive) return; // หากปิดการทำงาน จะไม่แก้ไขข้อมูลในยูนิตนี้
+            if (!this.isActive) return; // หากปิดทำงานจะไม่แก้ข้อมูลยูนิตนี้
             if (this.log.length === 0) return;
-            const lastInput = this.log.pop();
-            if (lastInput !== 'T' && this.winHistory.length > 0) {
-                this.winHistory.shift(); 
-            }
-            if (this.winHistory.length > 0 && this.winHistory[0].status === 'LOSS') {
-                this.isLoss = true;
-            } else {
+            
+            const lastInput = this.log.pop(); // เอาอินพุตอันล่าสุดออก
+
+            // แก้ไขปัญหา: หากย้อนกลับในสถานะที่กำลังขึ้นตัว L (Loss ล่าสุด)
+            if (this.isLoss) {
                 this.isLoss = false;
+                // ดึงประวัติ LOSS ล่าสุดกลับขึ้นมาแก้ไขใหม่
+                if (this.winHistory.length > 0 && this.winHistory[0].status === 'LOSS') {
+                    const lastLossRecord = this.winHistory.shift(); // ดึงรายการ Loss ล่าสุดออกจากประวัติ
+                    this.currentStep = this.selectedWood - 1; // คืนค่าไม้ทบกลับไปที่ไม้สุดท้ายก่อนจะแตก
+                    this.isFound = true; // เปิดพยากรณ์คืนกลับมา
+                    this.lockedDNA = lastLossRecord.dna; // ล็อก DNA ตัวเดิมที่พยากรณ์กลับมาด้วย
+                }
+                this.save();
+                this.render();
+                return;
             }
-            this.currentStep = 0; this.isFound = false; this.lockedDNA = null;
+
+            // ถ้าการกดย้อนกลับเกิดในขั้นตอนพยากรณ์ปกติ (ยังไม่สูญเสียรอบทั้งหมด หรือไม่พ้นขีดจำกัด)
+            if (lastInput !== 'T' && this.isFound) {
+                if (this.currentStep > 0) {
+                    this.currentStep--; // ย้อนถอยหลังไม้ทบลงไป 1 ระดับ
+                } else {
+                    // หากย้อนกลับที่ไม้ 1 (ไม้แรกสุดของการเริ่มแทง)
+                    this.isFound = false;
+                    this.lockedDNA = null;
+                }
+            } else if (lastInput !== 'T' && !this.isFound) {
+                // หากย้อนกลับในสภาวะที่เพิ่ง WIN ไปหมาด ๆ
+                if (this.winHistory.length > 0 && this.winHistory[0].status === 'WIN') {
+                    const lastWinRecord = this.winHistory.shift(); // ดึงชัยชนะล่าสุดออกจากประวัติ
+                    this.currentStep = lastWinRecord.step - 1; // คืนระดับการทบไม้ก่อนจะชนะ
+                    this.isFound = true;
+                    this.lockedDNA = lastWinRecord.dna;
+                }
+            }
+
             this.save();
             this.render();
         }
@@ -216,6 +257,19 @@
             this.render();
         }
 
+        // ฟังก์ชันสำหรับตรวจจับจำนวนการชนะติดต่อกันล่าสุด
+        checkWinStreak() {
+            let streak = 0;
+            for (let i = 0; i < this.winHistory.length; i++) {
+                if (this.winHistory[i].status === 'WIN') {
+                    streak++;
+                } else {
+                    break; // ถ้าเจอ LOSS หรืออื่น ๆ ให้ตัดลูปทันทีเพื่อเอาค่าสะสมปัจจุบัน
+                }
+            }
+            return streak;
+        }
+
         render() {
             const clean = this.log.filter(x => x !== 'T');
             const target = this.container.querySelector('.target');
@@ -223,7 +277,18 @@
             const targetDna = this.container.querySelector('.targetDna');
             const superBtn = this.container.querySelector('.superBtn');
             const toggleActiveBtn = this.container.querySelector('.toggleActiveBtn');
+            const unitLabel = this.container.querySelector('.unit-label');
             
+            // ตรวจสอบไฟกะพริบ (Streak >= 3)
+            const currentStreak = this.checkWinStreak();
+            if (currentStreak >= 3) {
+                unitLabel.classList.add('streak-active');
+                unitLabel.innerText = `🔥 UNIT ${this.label} (${currentStreak}🏆)`;
+            } else {
+                unitLabel.classList.remove('streak-active');
+                unitLabel.innerText = `UNIT ${this.label}`;
+            }
+
             // อัปเดตสวิตช์เปิด/ปิด (ON/OFF)
             if (this.isActive) {
                 this.container.classList.remove('disabled');
@@ -233,6 +298,7 @@
                 this.container.classList.add('disabled');
                 toggleActiveBtn.innerText = "🔴 UNIT OFF";
                 toggleActiveBtn.className = "mini-btn toggleActiveBtn active-off";
+                unitLabel.classList.remove('streak-active'); // หากปิดการใช้งาน ยูนิตจะไม่ส่องแสงกะพริบ
             }
 
             superBtn.innerText = this.isSuperMode ? "⚡ SUPER ON" : "⚡ SUPER OFF";
